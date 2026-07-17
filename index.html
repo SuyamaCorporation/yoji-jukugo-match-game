@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>四字熟語マッチングゲーム</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: linear-gradient(135deg, #0f0c29, #302b63, #24243e); min-height: 100vh; }
+  .card {
+    perspective: 800px;
+    cursor: pointer;
+  }
+  .card-inner {
+    transition: transform 0.5s;
+    transform-style: preserve-3d;
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .card.flipped .card-inner { transform: rotateY(180deg); }
+  .card-front, .card-back {
+    position: absolute;
+    width: 100%; height: 100%;
+    backface-visibility: hidden;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+  }
+  .card-front {
+    background: linear-gradient(135deg, #4f46e5, #7c3aed);
+    font-size: 1.4rem;
+    color: white;
+  }
+  .card-back { transform: rotateY(180deg); }
+  .card-back.meaning {
+    background: linear-gradient(135deg, #0891b2, #0e7490);
+    font-size: 0.68rem;
+    color: white;
+    text-align: center;
+    line-height: 1.4;
+  }
+  .card-back.kanji {
+    background: linear-gradient(135deg, #be185d, #9d174d);
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: white;
+    letter-spacing: 2px;
+  }
+  .card.matched .card-front { background: linear-gradient(135deg, #065f46, #047857); }
+  .card.matched .card-back.meaning { background: linear-gradient(135deg, #065f46, #047857); }
+  .card.matched .card-back.kanji { background: linear-gradient(135deg, #065f46, #047857); }
+  .card.wrong { animation: shake 0.4s; }
+  @keyframes shake {
+    0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}
+  }
+  .card:not(.matched):not(.flipped):hover .card-front {
+    filter: brightness(1.15);
+  }
+</style>
+</head>
+<body class="text-white flex flex-col items-center py-6 px-4" aria-label="四字熟語マッチングゲーム">
+
+<h1 class="text-3xl font-bold mb-1 bg-gradient-to-r from-yellow-300 to-orange-400 bg-clip-text text-transparent">
+  四字熟語マッチング
+</h1>
+<p class="text-gray-300 text-sm mb-4">意味カードと漢字カードのペアを見つけよう</p>
+
+<!-- Stats -->
+<div class="flex gap-4 mb-4 text-center">
+  <div class="bg-white/10 rounded-xl px-4 py-2 backdrop-blur">
+    <div class="text-xs text-gray-300">タイム</div>
+    <div class="text-xl font-mono font-bold text-yellow-300" id="timer">0:00</div>
+  </div>
+  <div class="bg-white/10 rounded-xl px-4 py-2 backdrop-blur">
+    <div class="text-xs text-gray-300">ミス</div>
+    <div class="text-xl font-mono font-bold text-red-400" id="misses">0</div>
+  </div>
+  <div class="bg-white/10 rounded-xl px-4 py-2 backdrop-blur">
+    <div class="text-xs text-gray-300">スコア</div>
+    <div class="text-xl font-mono font-bold text-green-400" id="score">-</div>
+  </div>
+  <div class="bg-white/10 rounded-xl px-4 py-2 backdrop-blur">
+    <div class="text-xs text-gray-300">ハイスコア</div>
+    <div class="text-xl font-mono font-bold text-purple-300" id="hiScore">-</div>
+  </div>
+</div>
+
+<!-- Game Board -->
+<div id="board" class="grid grid-cols-4 gap-3 w-full max-w-2xl" style="min-height: 400px;" aria-label="ゲームボード"></div>
+
+<!-- Controls -->
+<div class="flex gap-3 mt-5">
+  <button onclick="startGame()" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-yellow-500 to-orange-500 hover:from-yellow-400 hover:to-orange-400 font-bold text-sm transition-all shadow-lg" aria-label="新しいゲームを開始">
+    新しいゲーム
+  </button>
+  <button onclick="showAll()" id="hintBtn" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-sm transition-all" aria-label="ヒントを表示">
+    ヒント (1回)
+  </button>
+</div>
+
+<!-- Victory Modal -->
+<div id="modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+  <div class="bg-gray-900 rounded-2xl p-8 max-w-sm w-full mx-4 text-center border border-yellow-400/30 shadow-2xl">
+    <div class="text-5xl mb-3">🎉</div>
+    <h2 class="text-2xl font-bold text-yellow-300 mb-2">クリア！</h2>
+    <p class="text-gray-300 mb-1">タイム: <span class="text-white font-bold" id="finalTime">-</span></p>
+    <p class="text-gray-300 mb-1">ミス: <span class="text-white font-bold" id="finalMisses">-</span></p>
+    <p class="text-gray-300 mb-4">スコア: <span class="text-yellow-300 font-bold text-2xl" id="finalScore">-</span></p>
+    <p class="text-sm text-purple-300 mb-4" id="newRecord"></p>
+    <button onclick="startGame(); document.getElementById('modal').classList.add('hidden')"
+      class="w-full py-3 rounded-xl bg-gradient-to-r from-yellow-500 to-orange-500 font-bold hover:from-yellow-400 hover:to-orange-400 transition-all">
+      もう一度プレイ
+    </button>
+  </div>
+</div>
+
+<script>
+const YOJI = [
+  { kanji: '一石二鳥', meaning: '一つの行動で二つの利益を得ること' },
+  { kanji: '自業自得', meaning: '自分の行いの結果を自分で受けること' },
+  { kanji: '七転八起', meaning: '何度失敗しても立ち上がること' },
+  { kanji: '温故知新', meaning: '古いことを学び新しい知識を得ること' },
+  { kanji: '以心伝心', meaning: '言葉を使わず気持ちが通じ合うこと' },
+  { kanji: '一期一会', meaning: '一生に一度の出会いを大切にすること' },
+  { kanji: '十人十色', meaning: '人それぞれに好みや考えが違うこと' },
+  { kanji: '三日坊主', meaning: '決意が続かずすぐにやめてしまうこと' },
+  { kanji: '起死回生', meaning: '絶望的な状況から立て直すこと' },
+  { kanji: '臥薪嘗胆', meaning: '目的のために苦難に耐え努力すること' },
+  { kanji: '四面楚歌', meaning: '周囲を敵に囲まれ孤立無援な状態' },
+  { kanji: '一朝一夕', meaning: 'わずかな時間・短期間のこと' },
+  { kanji: '羊頭狗肉', meaning: '外見と中身が違うこと・看板倒れ' },
+  { kanji: '馬耳東風', meaning: '人の意見を全く気にしないこと' },
+  { kanji: '大器晩成', meaning: '優れた人物は遅くなって大成すること' },
+  { kanji: '呉越同舟', meaning: '敵対する者が同じ場所に居合わせること' },
+  { kanji: '朝三暮四', meaning: '目先の違いに惑わされること' },
+  { kanji: '竜頭蛇尾', meaning: '始めは盛んで終わりは振るわないこと' },
+  { kanji: '針小棒大', meaning: '物事を大げさに言うこと・誇張' },
+  { kanji: '五里霧中', meaning: '方針が立たず迷っている状態' },
+  { kanji: '山紫水明', meaning: '自然の景色が美しいさま' },
+  { kanji: '花鳥風月', meaning: '自然の美しい景色・風雅なもの' },
+  { kanji: '一刀両断', meaning: '物事をきっぱり決断・処理すること' },
+  { kanji: '泰然自若', meaning: '落ち着いて動じないさま' },
+  { kanji: '切磋琢磨', meaning: '互いに励まし合って学問・技術を磨くこと' },
+  { kanji: '捲土重来', meaning: '一度敗れた者が勢力を盛り返すこと' },
+  { kanji: '一網打尽', meaning: '一度に全部まとめて捕らえること' },
+  { kanji: '付和雷同', meaning: '自分の意見なく他人に同調すること' },
+  { kanji: '天衣無縫', meaning: '自然で純真なさま・技巧の跡がないさま' },
+  { kanji: '有名無実', meaning: '名ばかりで実質が伴わないこと' },
+];
+
+let flipped = [];
+let matched = 0;
+let misses = 0;
+let timerInterval = null;
+let seconds = 0;
+let gameActive = false;
+let hintUsed = false;
+let lockBoard = false;
+let currentPairs = [];
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function startGame() {
+  clearInterval(timerInterval);
+  seconds = 0; misses = 0; matched = 0;
+  flipped = []; lockBoard = false; hintUsed = false;
+  gameActive = true;
+
+  document.getElementById('timer').textContent = '0:00';
+  document.getElementById('misses').textContent = '0';
+  document.getElementById('score').textContent = '-';
+  document.getElementById('hintBtn').disabled = false;
+  document.getElementById('hintBtn').textContent = 'ヒント (1回)';
+
+  const hiRaw = localStorage.getItem('yoji_hiscore');
+  document.getElementById('hiScore').textContent = hiRaw ? hiRaw : '-';
+
+  // Pick 8 pairs
+  currentPairs = shuffle(YOJI).slice(0, 8);
+  const meaningCards = currentPairs.map((p, i) => ({ id: i, type: 'meaning', text: p.meaning, kanji: p.kanji }));
+  const kanjiCards   = currentPairs.map((p, i) => ({ id: i, type: 'kanji',   text: p.kanji, meaning: p.meaning }));
+  const allCards = shuffle([...meaningCards, ...kanjiCards]);
+
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  allCards.forEach((card, idx) => {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.style.height = '90px';
+    el.dataset.id = card.id;
+    el.dataset.type = card.type;
+    el.dataset.idx = idx;
+    el.setAttribute('role', 'button');
+    el.setAttribute('aria-label', card.type === 'kanji' ? card.text + '（漢字）' : '意味カード');
+    el.innerHTML = `
+      <div class="card-inner">
+        <div class="card-front">？</div>
+        <div class="card-back ${card.type}">${card.text}</div>
+      </div>`;
+    el.addEventListener('click', () => flipCard(el, card));
+    board.appendChild(el);
+  });
+
+  timerInterval = setInterval(() => {
+    seconds++;
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    document.getElementById('timer').textContent = `${m}:${s.toString().padStart(2,'0')}`;
+  }, 1000);
+}
+
+function flipCard(el, card) {
+  if (!gameActive || lockBoard || el.classList.contains('flipped') || el.classList.contains('matched')) return;
+  el.classList.add('flipped');
+  flipped.push({ el, card });
+
+  if (flipped.length === 2) {
+    lockBoard = true;
+    const [a, b] = flipped;
+    if (a.card.id === b.card.id && a.card.type !== b.card.type) {
+      // Match!
+      setTimeout(() => {
+        a.el.classList.add('matched');
+        b.el.classList.add('matched');
+        flipped = [];
+        lockBoard = false;
+        matched++;
+        if (matched === 8) endGame();
+      }, 400);
+    } else {
+      misses++;
+      document.getElementById('misses').textContent = misses;
+      a.el.classList.add('wrong');
+      b.el.classList.add('wrong');
+      setTimeout(() => {
+        a.el.classList.remove('flipped', 'wrong');
+        b.el.classList.remove('flipped', 'wrong');
+        flipped = [];
+        lockBoard = false;
+      }, 900);
+    }
+  }
+}
+
+function endGame() {
+  clearInterval(timerInterval);
+  gameActive = false;
+  const sc = Math.max(0, 5000 - seconds * 10 - misses * 50);
+  document.getElementById('score').textContent = sc;
+
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  document.getElementById('finalTime').textContent = `${m}:${s.toString().padStart(2,'0')}`;
+  document.getElementById('finalMisses').textContent = misses;
+  document.getElementById('finalScore').textContent = sc;
+
+  const hi = parseInt(localStorage.getItem('yoji_hiscore') || '0');
+  let rec = '';
+  if (sc > hi) {
+    localStorage.setItem('yoji_hiscore', sc);
+    document.getElementById('hiScore').textContent = sc;
+    rec = '🏆 新ハイスコア！';
+  }
+  document.getElementById('newRecord').textContent = rec;
+  document.getElementById('modal').classList.remove('hidden');
+}
+
+function showAll() {
+  if (hintUsed || !gameActive) return;
+  hintUsed = true;
+  document.getElementById('hintBtn').disabled = true;
+  document.getElementById('hintBtn').textContent = '使用済み';
+  // Flip all cards briefly
+  const cards = document.querySelectorAll('.card:not(.matched)');
+  cards.forEach(c => c.classList.add('flipped'));
+  setTimeout(() => {
+    cards.forEach(c => {
+      if (!c.classList.contains('matched')) c.classList.remove('flipped');
+    });
+    flipped = [];
+    lockBoard = false;
+  }, 2000);
+}
+
+// Init
+const hi = localStorage.getItem('yoji_hiscore');
+document.getElementById('hiScore').textContent = hi || '-';
+startGame();
+</script>
+</body>
+</html>
